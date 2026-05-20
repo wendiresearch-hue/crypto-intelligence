@@ -8,7 +8,17 @@ from typing import Any
 import pytest
 
 from core.types import CoinAnalysis
-from processing.signals.risk_scorer import RiskResult, RiskScorer, _label
+from processing.signals.risk_scorer import (
+    RiskResult,
+    RiskScorer,
+    _label,
+    assess_overall_risk,
+    calculate_fundamental_risk,
+    calculate_liquidity_risk,
+    calculate_market_risk,
+    calculate_regulatory_risk,
+    calculate_technical_risk,
+)
 
 
 def _analysis(**kwargs: Any) -> CoinAnalysis:
@@ -356,3 +366,355 @@ class TestFormatReport:
         assert "- Market:" in report
         assert "- Black Swan:" in report
         assert "Assessment:" in report
+
+
+# ===========================================================================
+# Phase-7 functional API  (0-1 scale)
+# ===========================================================================
+
+_VALID_RISK_LEVELS = {"low", "medium", "high", "critical"}
+
+# ---------------------------------------------------------------------------
+# calculate_technical_risk
+# ---------------------------------------------------------------------------
+
+
+class TestCalculateTechnicalRisk:
+    def test_neutral_conditions_are_low_risk(self):
+        score = calculate_technical_risk(50.0, 0.5, 0.0, "neutral")
+        assert score < 0.5
+
+    def test_overbought_rsi_increases_risk(self):
+        neutral = calculate_technical_risk(50.0, 0.5, 0.0, "neutral")
+        overbought = calculate_technical_risk(90.0, 0.5, 0.0, "neutral")
+        assert overbought > neutral
+
+    def test_oversold_rsi_increases_risk(self):
+        neutral = calculate_technical_risk(50.0, 0.5, 0.0, "neutral")
+        oversold = calculate_technical_risk(10.0, 0.5, 0.0, "neutral")
+        assert oversold > neutral
+
+    def test_upper_bb_band_increases_risk(self):
+        mid = calculate_technical_risk(50.0, 0.5, 0.0, "neutral")
+        upper = calculate_technical_risk(50.0, 1.0, 0.0, "neutral")
+        assert upper > mid
+
+    def test_lower_bb_band_increases_risk(self):
+        mid = calculate_technical_risk(50.0, 0.5, 0.0, "neutral")
+        lower = calculate_technical_risk(50.0, 0.0, 0.0, "neutral")
+        assert lower > mid
+
+    def test_high_volatility_increases_risk(self):
+        low_vol = calculate_technical_risk(50.0, 0.5, 0.5, "neutral")
+        high_vol = calculate_technical_risk(50.0, 0.5, 4.0, "neutral")
+        assert high_vol > low_vol
+
+    def test_downtrend_increases_risk_vs_uptrend(self):
+        up = calculate_technical_risk(50.0, 0.5, 0.0, "uptrend")
+        down = calculate_technical_risk(50.0, 0.5, 0.0, "downtrend")
+        assert down > up
+
+    def test_uptrend_reduces_risk_vs_neutral(self):
+        neutral = calculate_technical_risk(50.0, 0.5, 0.0, "neutral")
+        up = calculate_technical_risk(50.0, 0.5, 0.0, "uptrend")
+        assert up < neutral
+
+    def test_result_in_0_1_range(self):
+        score = calculate_technical_risk(80.0, 0.95, 4.0, "downtrend")
+        assert 0.0 <= score <= 1.0
+
+    def test_extreme_rsi_high_is_near_one(self):
+        score = calculate_technical_risk(100.0, 1.0, 4.0, "downtrend")
+        assert score > 0.7
+
+    def test_perfect_conditions_near_zero(self):
+        score = calculate_technical_risk(50.0, 0.5, 0.0, "uptrend")
+        assert score < 0.2
+
+
+# ---------------------------------------------------------------------------
+# calculate_fundamental_risk
+# ---------------------------------------------------------------------------
+
+
+class TestCalculateFundamentalRisk:
+    def test_high_scores_reduce_risk(self):
+        high = calculate_fundamental_risk(200, 9.0, 9.0)
+        low = calculate_fundamental_risk(0, 1.0, 1.0)
+        assert high < low
+
+    def test_zero_dev_score_gives_high_risk(self):
+        score = calculate_fundamental_risk(0, 0.0, 5.0)
+        assert score > 0.5
+
+    def test_zero_tokenomics_gives_high_risk(self):
+        score = calculate_fundamental_risk(50, 5.0, 0.0)
+        assert score > 0.5
+
+    def test_many_commits_reduce_risk(self):
+        few = calculate_fundamental_risk(2, 5.0, 5.0)
+        many = calculate_fundamental_risk(200, 5.0, 5.0)
+        assert many < few
+
+    def test_zero_commits_gives_moderate_default(self):
+        score = calculate_fundamental_risk(0, 5.0, 5.0)
+        assert 0.0 < score < 1.0
+
+    def test_bear_heavier_than_bull_increases_risk(self):
+        balanced = calculate_fundamental_risk(50, 5.0, 5.0, "bull" * 10, "bear" * 10)
+        bear_heavy = calculate_fundamental_risk(50, 5.0, 5.0, "b" * 5, "bear" * 20)
+        assert bear_heavy > balanced
+
+    def test_no_thesis_neutral_component(self):
+        score = calculate_fundamental_risk(50, 5.0, 5.0, "", "")
+        assert 0.0 < score < 1.0
+
+    def test_result_in_0_1_range(self):
+        score = calculate_fundamental_risk(0, 0.0, 0.0, "x" * 5, "x" * 100)
+        assert 0.0 <= score <= 1.0
+
+
+# ---------------------------------------------------------------------------
+# calculate_market_risk
+# ---------------------------------------------------------------------------
+
+
+class TestCalculateMarketRisk:
+    def test_large_cap_gives_low_risk(self):
+        score = calculate_market_risk(500e9, 50e9, False)
+        assert score < 0.5
+
+    def test_micro_cap_gives_high_risk(self):
+        score = calculate_market_risk(1e6, 100, False)
+        assert score > 0.5
+
+    def test_whale_accumulation_increases_risk(self):
+        no_whale = calculate_market_risk(100e9, 10e9, False)
+        whale = calculate_market_risk(100e9, 10e9, True)
+        assert whale > no_whale
+
+    def test_bearish_sentiment_increases_risk(self):
+        bull = calculate_market_risk(10e9, 1e9, False, 0.5, "bullish")
+        bear = calculate_market_risk(10e9, 1e9, False, 0.5, "bearish")
+        assert bear > bull
+
+    def test_bullish_sentiment_reduces_risk(self):
+        neutral = calculate_market_risk(10e9, 1e9, False, 0.5, "neutral")
+        bull = calculate_market_risk(10e9, 1e9, False, 0.5, "bullish")
+        assert bull < neutral
+
+    def test_high_btc_dominance_increases_risk(self):
+        low_dom = calculate_market_risk(10e9, 1e9, False, 0.40)
+        high_dom = calculate_market_risk(10e9, 1e9, False, 0.70)
+        assert high_dom > low_dom
+
+    def test_high_volume_ratio_reduces_risk(self):
+        low_vol = calculate_market_risk(10e9, 100, False)
+        high_vol = calculate_market_risk(10e9, 5e9, False)
+        assert high_vol < low_vol
+
+    def test_result_in_0_1_range(self):
+        score = calculate_market_risk(0.0, 0.0, True, 1.0, "bearish")
+        assert 0.0 <= score <= 1.0
+
+
+# ---------------------------------------------------------------------------
+# calculate_liquidity_risk
+# ---------------------------------------------------------------------------
+
+
+class TestCalculateLiquidityRisk:
+    def test_high_vol_cap_ratio_gives_low_risk(self):
+        score = calculate_liquidity_risk(2e9, 10e9, 20)
+        assert score < 0.4
+
+    def test_low_vol_cap_ratio_gives_high_risk(self):
+        score = calculate_liquidity_risk(100, 10e9, 1)
+        assert score > 0.7
+
+    def test_many_exchanges_reduce_risk(self):
+        few = calculate_liquidity_risk(1e9, 10e9, 1)
+        many = calculate_liquidity_risk(1e9, 10e9, 15)
+        assert many < few
+
+    def test_single_exchange_gives_high_exchange_component(self):
+        score = calculate_liquidity_risk(0.0, 0.0, 1)
+        assert score > 0.5
+
+    def test_zero_vol_and_cap_gives_moderate_high(self):
+        score = calculate_liquidity_risk(0.0, 0.0, 1)
+        assert score > 0.5
+
+    def test_ten_plus_exchanges_minimal_component(self):
+        many = calculate_liquidity_risk(1e9, 10e9, 10)
+        few = calculate_liquidity_risk(1e9, 10e9, 1)
+        assert many < few
+
+    def test_result_in_0_1_range(self):
+        score = calculate_liquidity_risk(0.0, 0.0, 0)
+        assert 0.0 <= score <= 1.0
+
+
+# ---------------------------------------------------------------------------
+# calculate_regulatory_risk
+# ---------------------------------------------------------------------------
+
+
+class TestCalculateRegulatoryRisk:
+    def test_xrp_has_higher_base_than_btc(self):
+        xrp = calculate_regulatory_risk("XRP")
+        btc = calculate_regulatory_risk("BTC")
+        assert xrp > btc
+
+    def test_xmr_has_high_regulatory_risk(self):
+        score = calculate_regulatory_risk("XMR")
+        assert score > 0.5
+
+    def test_bearish_sentiment_increases_risk(self):
+        neutral = calculate_regulatory_risk("BTC", "neutral")
+        bear = calculate_regulatory_risk("BTC", "bearish")
+        assert bear > neutral
+
+    def test_bullish_sentiment_reduces_risk(self):
+        neutral = calculate_regulatory_risk("BTC", "neutral")
+        bull = calculate_regulatory_risk("BTC", "bullish")
+        assert bull < neutral
+
+    def test_result_in_0_1_range(self):
+        score = calculate_regulatory_risk("XRP", "bearish")
+        assert 0.0 <= score <= 1.0
+
+    def test_lowercase_symbol_treated_same_as_upper(self):
+        upper = calculate_regulatory_risk("XRP", "neutral")
+        lower = calculate_regulatory_risk("xrp", "neutral")
+        assert upper == lower
+
+
+# ---------------------------------------------------------------------------
+# assess_overall_risk
+# ---------------------------------------------------------------------------
+
+_REQUIRED_KEYS = {
+    "technical_risk",
+    "fundamental_risk",
+    "market_risk",
+    "liquidity_risk",
+    "regulatory_risk",
+    "overall_risk_score",
+    "risk_level",
+    "risk_factors",
+    "position_size_pct",
+    "stop_loss_pct",
+    "take_profit_pct",
+    "confidence",
+}
+
+
+class TestAssessOverallRisk:
+    def _safe_coin(self) -> dict:
+        return {
+            "symbol": "BTC",
+            "rsi_14": 50.0,
+            "bb_position": 0.5,
+            "volume_zscore": 0.0,
+            "macd_signal": "bullish_cross",
+            "market_cap": 500e9,
+            "dev_activity_score": 9.0,
+            "tokenomics_score": 9.0,
+            "github_commits_30d": 200,
+            "whale_accumulation": False,
+            "bull_thesis": "very bullish" * 10,
+            "bear_thesis": "bearish",
+        }
+
+    def _risky_coin(self) -> dict:
+        return {
+            "symbol": "SCAM",
+            "rsi_14": 90.0,
+            "bb_position": 0.98,
+            "volume_zscore": 4.0,
+            "macd_signal": "bearish_cross",
+            "market_cap": 1e6,
+            "dev_activity_score": 0.0,
+            "tokenomics_score": 0.0,
+            "github_commits_30d": 0,
+            "whale_accumulation": True,
+            "bull_thesis": "b",
+            "bear_thesis": "everything is broken" * 20,
+        }
+
+    def test_returns_all_required_keys(self):
+        result = assess_overall_risk(self._safe_coin())
+        assert _REQUIRED_KEYS.issubset(result.keys())
+
+    def test_risk_level_is_valid_label(self):
+        result = assess_overall_risk(self._safe_coin())
+        assert result["risk_level"] in _VALID_RISK_LEVELS
+
+    def test_overall_risk_score_in_0_1(self):
+        result = assess_overall_risk(self._safe_coin())
+        assert 0.0 <= result["overall_risk_score"] <= 1.0
+
+    def test_confidence_in_0_1(self):
+        result = assess_overall_risk(self._safe_coin())
+        assert 0.0 <= result["confidence"] <= 1.0
+
+    def test_position_size_pct_positive(self):
+        result = assess_overall_risk(self._safe_coin())
+        assert result["position_size_pct"] > 0
+
+    def test_stop_loss_pct_positive(self):
+        result = assess_overall_risk(self._safe_coin())
+        assert result["stop_loss_pct"] > 0
+
+    def test_take_profit_gt_stop_loss(self):
+        result = assess_overall_risk(self._safe_coin())
+        assert result["take_profit_pct"] > result["stop_loss_pct"]
+
+    def test_risky_coin_scores_higher_than_safe(self):
+        safe = assess_overall_risk(self._safe_coin())
+        risky = assess_overall_risk(self._risky_coin())
+        assert risky["overall_risk_score"] > safe["overall_risk_score"]
+
+    def test_empty_dict_uses_safe_defaults(self):
+        result = assess_overall_risk({})
+        assert _REQUIRED_KEYS.issubset(result.keys())
+        assert 0.0 <= result["overall_risk_score"] <= 1.0
+
+    def test_xrp_gets_higher_regulatory_contribution(self):
+        btc = assess_overall_risk({"symbol": "BTC"})
+        xrp = assess_overall_risk({"symbol": "XRP"})
+        assert xrp["regulatory_risk"] > btc["regulatory_risk"]
+
+    def test_low_risk_position_size_is_10_pct(self):
+        safe = assess_overall_risk(self._safe_coin())
+        if safe["risk_level"] == "low":
+            assert safe["position_size_pct"] == 10.0
+
+    def test_critical_risk_position_size_is_1_pct(self):
+        risky = assess_overall_risk(self._risky_coin())
+        if risky["risk_level"] == "critical":
+            assert risky["position_size_pct"] == 1.0
+
+    def test_risk_factors_is_non_empty_list(self):
+        result = assess_overall_risk(self._risky_coin())
+        assert isinstance(result["risk_factors"], list)
+        assert len(result["risk_factors"]) > 0
+
+    def test_individual_dimensions_in_0_1(self):
+        result = assess_overall_risk(self._safe_coin())
+        for key in ("technical_risk", "fundamental_risk", "market_risk",
+                    "liquidity_risk", "regulatory_risk"):
+            assert 0.0 <= result[key] <= 1.0, f"{key} out of range"
+
+    def test_market_context_used_when_provided(self):
+        base = assess_overall_risk({"symbol": "ETH"})
+        with_ctx = assess_overall_risk(
+            {"symbol": "ETH"},
+            {"market_sentiment": "bearish", "btc_dominance": 0.70, "volume_24h": 1e8, "exchanges": 5},
+        )
+        assert with_ctx["market_risk"] != base["market_risk"]
+
+    def test_take_profit_is_double_stop_loss(self):
+        result = assess_overall_risk(self._safe_coin())
+        assert result["take_profit_pct"] == pytest.approx(result["stop_loss_pct"] * 2.0)

@@ -119,3 +119,40 @@ class ValuationAssessment:
     overall_assessment: str = "fair"
     confidence: float = 0.0
     fair_value_range: list[float] = field(default_factory=lambda: [0.0, 0.0])
+
+
+@dataclass
+class RiskAssessment:
+    """Result of assess_overall_risk() — five-dimension coin risk evaluation.
+
+    All risk scores are normalised to [0, 1] (0 = minimal, 1 = maximum risk).
+
+    Attributes:
+        symbol: Uppercase ticker.
+        technical_risk: Risk from RSI extremes, BB position, and volatility.
+        fundamental_risk: Risk from developer activity and tokenomics.
+        market_risk: Risk from market cap, sentiment, and BTC dominance.
+        liquidity_risk: Risk from low volume/market-cap ratio and few exchanges.
+        regulatory_risk: Estimated regulatory / compliance risk.
+        overall_risk_score: Weighted composite score (0–1).
+        risk_level: "low" | "medium" | "high" | "critical"
+        risk_factors: List of dominant risk driver descriptions.
+        position_size_pct: Recommended portfolio allocation (%).
+        stop_loss_pct: Recommended stop-loss distance from entry (%).
+        take_profit_pct: Recommended take-profit distance from entry (%).
+        confidence: Data completeness score (0–1).
+    """
+
+    symbol: str = "UNKNOWN"
+    technical_risk: float = 0.0
+    fundamental_risk: float = 0.0
+    market_risk: float = 0.0
+    liquidity_risk: float = 0.0
+    regulatory_risk: float = 0.0
+    overall_risk_score: float = 0.0
+    risk_level: str = "medium"
+    risk_factors: list[str] = field(default_factory=list)
+    position_size_pct: float = 5.0
+    stop_loss_pct: float = 10.0
+    take_profit_pct: float = 20.0
+    confidence: float = 0.0

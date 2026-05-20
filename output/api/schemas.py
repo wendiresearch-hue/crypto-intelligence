@@ -216,6 +216,34 @@ class ValuationResponse(BaseModel):
 
 
 # ---------------------------------------------------------------------------
+# Risk
+# ---------------------------------------------------------------------------
+
+
+class RiskResponse(BaseModel):
+    """Risk assessment returned by GET /api/v1/coin/{symbol}/risk."""
+
+    model_config = ConfigDict(from_attributes=True)
+
+    symbol: str
+    # Five risk dimensions (0–1 each)
+    technical_risk: float = 0.0
+    fundamental_risk: float = 0.0
+    market_risk: float = 0.0
+    liquidity_risk: float = 0.0
+    regulatory_risk: float = 0.0
+    # Composite
+    overall_risk_score: float = 0.0
+    risk_level: str = "medium"  # "low" | "medium" | "high" | "critical"
+    risk_factors: list[str] = Field(default_factory=list)
+    # Position sizing
+    position_size_pct: float = 5.0
+    stop_loss_pct: float = 10.0
+    take_profit_pct: float = 20.0
+    confidence: float = 0.0
+
+
+# ---------------------------------------------------------------------------
 # Error
 # ---------------------------------------------------------------------------
 
