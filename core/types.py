@@ -244,3 +244,49 @@ class MacroAssessment:
     macro_score: float = 0.5
     recommendations: list[str] = field(default_factory=list)
     timestamp: str = ""
+
+
+@dataclass
+class PortfolioPosition:
+    """A single position within a constructed portfolio.
+
+    Attributes:
+        symbol: Uppercase ticker.
+        allocation_pct: Percentage of total portfolio (0–100).
+        position_size_usd: Dollar value of this position.
+        entry_price: Price used for sizing calculations.
+        exit_targets: Three take-profit price levels.
+        stop_loss: Suggested stop-loss price.
+        risk_score: Normalised risk of this coin (0–1).
+    """
+
+    symbol: str
+    allocation_pct: float = 0.0
+    position_size_usd: float = 0.0
+    entry_price: float = 0.0
+    exit_targets: list[float] = field(default_factory=list)
+    stop_loss: float = 0.0
+    risk_score: float = 0.0
+
+
+@dataclass
+class Portfolio:
+    """Result of build_portfolio() — full portfolio allocation with metrics.
+
+    Attributes:
+        positions: Ordered list of portfolio positions.
+        total_portfolio_risk: Weighted-average risk across all positions (0–1).
+        diversification_score: HHI-based diversification measure (0–1).
+        concentration_risk: Normalised top-3 concentration (0–1).
+        cash_allocation: Un-invested percentage of account.
+        rebalance_needed: Whether rebalancing is recommended.
+        recommendations: Actionable portfolio recommendations.
+    """
+
+    positions: list[PortfolioPosition] = field(default_factory=list)
+    total_portfolio_risk: float = 0.0
+    diversification_score: float = 0.0
+    concentration_risk: float = 0.0
+    cash_allocation: float = 100.0
+    rebalance_needed: bool = False
+    recommendations: list[str] = field(default_factory=list)

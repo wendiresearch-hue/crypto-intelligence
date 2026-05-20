@@ -23,6 +23,7 @@ from output.api.routes import (
     health,
     macro,
     narratives,
+    portfolio,
     reports,
     risk,
     valuation,
@@ -91,6 +92,7 @@ def create_app() -> FastAPI:
     application.include_router(risk.router, prefix="/api/v1", tags=["risk"])
     application.include_router(narratives.router, prefix="/api/v1", tags=["narratives"])
     application.include_router(macro.router, prefix="/api/v1", tags=["macro"])
+    application.include_router(portfolio.router, prefix="/api/v1", tags=["portfolio"])
 
     # Error handlers
     @application.exception_handler(404)

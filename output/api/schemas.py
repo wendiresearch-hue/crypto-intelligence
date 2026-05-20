@@ -279,6 +279,92 @@ class RiskResponse(BaseModel):
 
 
 # ---------------------------------------------------------------------------
+# Portfolio
+# ---------------------------------------------------------------------------
+
+
+class CoinInput(BaseModel):
+    """Single coin entry for portfolio analysis requests."""
+
+    symbol: str
+    risk_score: float = Field(default=0.5, ge=0.0, le=1.0)
+    price: float = Field(default=0.0, ge=0.0)
+
+
+class PortfolioAnalyzeRequest(BaseModel):
+    """Request body for POST /api/v1/portfolio/analyze."""
+
+    coins: list[CoinInput] = Field(min_length=1)
+    account_size: float = Field(gt=0.0)
+    risk_tolerance: str = Field(default="medium")
+    optimize_for: str = Field(default="balanced")
+
+
+class RebalanceRequest(BaseModel):
+    """Request body for POST /api/v1/portfolio/rebalance."""
+
+    current_portfolio: dict[str, float]
+    target_portfolio: dict[str, float]
+    threshold_pct: float = Field(default=5.0, ge=0.0, le=50.0)
+
+
+class PortfolioPositionResponse(BaseModel):
+    """A single position within the portfolio response."""
+
+    model_config = ConfigDict(from_attributes=True)
+
+    symbol: str
+    allocation_pct: float = 0.0
+    position_size_usd: float = 0.0
+    entry_price: float = 0.0
+    exit_targets: list[float] = Field(default_factory=list)
+    stop_loss: float = 0.0
+    risk_score: float = 0.0
+
+
+class PortfolioMetrics(BaseModel):
+    """Aggregate metrics for the constructed portfolio."""
+
+    total_portfolio_risk: float = 0.0
+    diversification_score: float = 0.0
+    concentration_risk: float = 0.0
+    cash_allocation: float = 100.0
+    rebalance_needed: bool = False
+
+
+class PortfolioResponse(BaseModel):
+    """Response returned by POST /api/v1/portfolio/analyze."""
+
+    model_config = ConfigDict(from_attributes=True)
+
+    positions: list[PortfolioPositionResponse] = Field(default_factory=list)
+    portfolio_metrics: PortfolioMetrics = Field(default_factory=PortfolioMetrics)
+    rebalance_signals: list[str] = Field(default_factory=list)
+    recommendations: list[str] = Field(default_factory=list)
+
+
+class RebalanceSignal(BaseModel):
+    """A single rebalancing signal for one coin."""
+
+    symbol: str
+    action: str = "hold"  # "buy" | "sell" | "hold"
+    current_allocation: float = 0.0
+    target_allocation: float = 0.0
+    drift_pct: float = 0.0
+    recommended_action: str = ""
+
+
+class RebalanceResponse(BaseModel):
+    """Response returned by POST /api/v1/portfolio/rebalance."""
+
+    model_config = ConfigDict(from_attributes=True)
+
+    signals: list[RebalanceSignal] = Field(default_factory=list)
+    rebalance_needed: bool = False
+    threshold_pct: float = 5.0
+
+
+# ---------------------------------------------------------------------------
 # Macro
 # ---------------------------------------------------------------------------
 
