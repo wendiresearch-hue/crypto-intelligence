@@ -1,0 +1,196 @@
+"""Pydantic v2 request and response models for the CryptoMind REST API.
+
+All response models use ``model_config = ConfigDict(from_attributes=True)``
+so they can be constructed directly from dataclass instances or ORM row dicts.
+"""
+
+from __future__ import annotations
+
+from datetime import datetime
+from typing import Any
+
+from pydantic import BaseModel, ConfigDict, Field, field_validator
+
+# ---------------------------------------------------------------------------
+# Shared / primitives
+# ---------------------------------------------------------------------------
+
+
+class HealthStorageDetail(BaseModel):
+    service: str
+    healthy: bool
+    detail: str = ""
+
+
+class HealthResponse(BaseModel):
+    status: str  # "ok" | "degraded"
+    version: str = "0.1.0"
+    checks: list[HealthStorageDetail] = Field(default_factory=list)
+
+
+# ---------------------------------------------------------------------------
+# Coin / OHLCV
+# ---------------------------------------------------------------------------
+
+
+class OHLCVBar(BaseModel):
+    """Single OHLCV candlestick."""
+
+    symbol: str
+    open_time: str  # ISO-8601 string
+    open: float
+    high: float
+    low: float
+    close: float
+    volume: float
+    quote_volume: float = 0.0
+    trades: int = 0
+
+
+class SignalSnapshot(BaseModel):
+    """Computed TA signal snapshot stored in the signals table."""
+
+    symbol: str
+    timestamp: str
+    rsi_14: float = 0.0
+    macd: str = "neutral"
+    bb_pos: float = 0.5
+    vol_zscore: float = 0.0
+
+
+class CoinAnalysisResponse(BaseModel):
+    """Full CoinAnalysis response — returned from live pipeline runs."""
+
+    model_config = ConfigDict(from_attributes=True)
+
+    symbol: str
+    timestamp: str
+    price_usd: float
+    market_cap: float
+    # Technical
+    rsi_14: float = 0.0
+    macd_signal: str = "neutral"
+    bb_position: float = 0.5
+    volume_zscore: float = 0.0
+    # On-chain
+    nvt_signal: float = 0.0
+    mvrv_zscore: float = 0.0
+    active_addresses_7d: int = 0
+    whale_accumulation: bool = False
+    # Sentiment
+    sentiment_composite: float = 0.0
+    social_volume_24h: int = 0
+    news_sentiment: float = 0.0
+    # Fundamental
+    github_commits_30d: int = 0
+    dev_activity_score: float = 0.0
+    tokenomics_score: float = 0.0
+    # AI
+    research_summary: str = ""
+    bull_thesis: str = ""
+    bear_thesis: str = ""
+    confidence: float = 0.0
+    recommendation: str = "hold"
+    timeframe: str = "1d"
+
+    @field_validator("timestamp", mode="before")
+    @classmethod
+    def coerce_timestamp(cls, v: Any) -> str:
+        """Accept datetime objects and convert to ISO string."""
+        if isinstance(v, datetime):
+            return v.isoformat()
+        return str(v)
+
+
+class AnalyzeRequest(BaseModel):
+    """Request body for POST /v1/coins/analyze."""
+
+    symbols: list[str] = Field(..., min_length=1, max_length=20)
+    timeframe: str = "1h"
+    ohlcv_limit: int = Field(default=200, ge=20, le=1000)
+
+    @field_validator("symbols")
+    @classmethod
+    def uppercase_symbols(cls, v: list[str]) -> list[str]:
+        return [s.upper() for s in v]
+
+
+class CoinSummary(BaseModel):
+    """Lightweight coin summary for list responses."""
+
+    symbol: str
+    recommendation: str
+    confidence: float
+    price_usd: float = 0.0
+    rsi_14: float = 0.0
+
+
+# ---------------------------------------------------------------------------
+# Alerts
+# ---------------------------------------------------------------------------
+
+
+class AlertResponse(BaseModel):
+    """Alert record returned by GET /v1/alerts endpoints."""
+
+    id: str
+    coin: str
+    alert_type: str
+    severity: str
+    trigger_value: float
+    threshold: float
+    message: str
+    ai_context: str = ""
+    timestamp: str
+    delivered: bool = False
+
+    @field_validator("delivered", mode="before")
+    @classmethod
+    def coerce_delivered(cls, v: Any) -> bool:
+        """SQLite stores booleans as integers."""
+        return bool(v)
+
+
+# ---------------------------------------------------------------------------
+# Reports
+# ---------------------------------------------------------------------------
+
+
+class ReportSummary(BaseModel):
+    """Brief report metadata — no content body for list endpoints."""
+
+    id: str
+    type: str
+    coin: str = ""
+    confidence: float = 0.0
+    created_at: str
+
+
+class ReportResponse(ReportSummary):
+    """Full report including content body."""
+
+    content: str
+
+
+# ---------------------------------------------------------------------------
+# Jobs
+# ---------------------------------------------------------------------------
+
+
+class JobResponse(BaseModel):
+    id: str
+    job_type: str
+    status: str
+    started_at: str
+    finished_at: str | None = None
+    error: str | None = None
+
+
+# ---------------------------------------------------------------------------
+# Error
+# ---------------------------------------------------------------------------
+
+
+class ErrorResponse(BaseModel):
+    detail: str
+    code: int = 500
