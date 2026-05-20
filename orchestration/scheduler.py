@@ -261,3 +261,291 @@ class CryptoScheduler:
             event.job_id,
             event.scheduled_run_time,
         )
+
+
+# ---------------------------------------------------------------------------
+# TaskScheduler — full 7-job scheduler with named schedule methods
+# ---------------------------------------------------------------------------
+
+
+class TaskScheduler:
+    """Full-featured scheduler exposing individual schedule methods.
+
+    Each ``schedule_*`` method adds one job to the underlying APScheduler
+    instance.  Call :meth:`start` after registering all desired jobs.
+
+    Args:
+        symbols: Coin ticker list passed to every task.
+    """
+
+    def __init__(self, symbols: list[str] | None = None) -> None:
+        self.symbols: list[str] = [s.upper() for s in (symbols or WATCHED_SYMBOLS)]
+        self._scheduler: Any = None
+
+    # ------------------------------------------------------------------
+    # Lifecycle
+    # ------------------------------------------------------------------
+
+    def _get_scheduler(self) -> Any:
+        """Return (or lazily create) the underlying AsyncIOScheduler."""
+        if self._scheduler is None:
+            try:
+                from apscheduler.schedulers.asyncio import AsyncIOScheduler
+            except ImportError as exc:
+                raise ImportError(
+                    "apscheduler not installed — run: pip install apscheduler"
+                ) from exc
+            self._scheduler = AsyncIOScheduler(timezone="UTC")
+
+            from apscheduler.events import (
+                EVENT_JOB_ERROR,
+                EVENT_JOB_EXECUTED,
+                EVENT_JOB_MISSED,
+            )
+
+            self._scheduler.add_listener(CryptoScheduler._on_job_executed, EVENT_JOB_EXECUTED)
+            self._scheduler.add_listener(CryptoScheduler._on_job_error, EVENT_JOB_ERROR)
+            self._scheduler.add_listener(CryptoScheduler._on_job_missed, EVENT_JOB_MISSED)
+
+        return self._scheduler
+
+    async def start(self) -> None:
+        """Start the scheduler (non-blocking).
+
+        Raises:
+            RuntimeError: If the scheduler is already running.
+        """
+        aps = self._get_scheduler()
+        if aps.running:
+            raise RuntimeError("TaskScheduler is already running")
+        aps.start()
+        job_count = len(aps.get_jobs())
+        logger.info("TaskScheduler started with %d job(s)", job_count)
+
+    async def stop(self) -> None:
+        """Gracefully stop the scheduler.  No-op if never started."""
+        if self._scheduler is not None and self._scheduler.running:
+            self._scheduler.shutdown(wait=False)
+            self._scheduler = None
+            logger.info("TaskScheduler stopped")
+
+    @property
+    def running(self) -> bool:
+        """True if the underlying APScheduler is running."""
+        return self._scheduler is not None and self._scheduler.running
+
+    def get_job_ids(self) -> list[str]:
+        """Return IDs of all registered jobs.
+
+        Returns:
+            Empty list if no jobs have been scheduled yet.
+        """
+        if self._scheduler is None:
+            return []
+        return [job.id for job in self._scheduler.get_jobs()]
+
+    # ------------------------------------------------------------------
+    # Individual schedule methods
+    # ------------------------------------------------------------------
+
+    def schedule_market_ingestion(self, interval_seconds: int = 60) -> None:
+        """Schedule the market OHLCV ingestion job.
+
+        Args:
+            interval_seconds: Seconds between runs (default 60).
+        """
+        from apscheduler.triggers.interval import IntervalTrigger
+
+        self._get_scheduler().add_job(
+            self._job_market_ingestion,
+            IntervalTrigger(seconds=interval_seconds),
+            id="market_ingestion",
+            name="Market OHLCV ingestion",
+            replace_existing=True,
+            max_instances=1,
+            misfire_grace_time=30,
+        )
+        logger.debug("TaskScheduler: market_ingestion every %ds", interval_seconds)
+
+    def schedule_onchain_ingestion(self, interval_seconds: int = 300) -> None:
+        """Schedule the on-chain / DeFiLlama ingestion job.
+
+        Args:
+            interval_seconds: Seconds between runs (default 300 = 5 min).
+        """
+        from apscheduler.triggers.interval import IntervalTrigger
+
+        self._get_scheduler().add_job(
+            self._job_onchain_ingestion,
+            IntervalTrigger(seconds=interval_seconds),
+            id="onchain_ingestion",
+            name="On-chain DeFi metrics ingestion",
+            replace_existing=True,
+            max_instances=1,
+            misfire_grace_time=60,
+        )
+        logger.debug("TaskScheduler: onchain_ingestion every %ds", interval_seconds)
+
+    def schedule_sentiment_ingestion(self, interval_seconds: int = 600) -> None:
+        """Schedule the social sentiment ingestion job.
+
+        Args:
+            interval_seconds: Seconds between runs (default 600 = 10 min).
+        """
+        from apscheduler.triggers.interval import IntervalTrigger
+
+        self._get_scheduler().add_job(
+            self._job_sentiment_ingestion,
+            IntervalTrigger(seconds=interval_seconds),
+            id="sentiment_ingestion",
+            name="Social sentiment ingestion",
+            replace_existing=True,
+            max_instances=1,
+            misfire_grace_time=60,
+        )
+        logger.debug("TaskScheduler: sentiment_ingestion every %ds", interval_seconds)
+
+    def schedule_pipeline_processing(self, interval_seconds: int = 120) -> None:
+        """Schedule the signal processing / analysis pipeline job.
+
+        Args:
+            interval_seconds: Seconds between runs (default 120 = 2 min).
+        """
+        from apscheduler.triggers.interval import IntervalTrigger
+
+        self._get_scheduler().add_job(
+            self._job_pipeline_processing,
+            IntervalTrigger(seconds=interval_seconds),
+            id="pipeline_processing",
+            name="Pipeline signal processing",
+            replace_existing=True,
+            max_instances=1,
+            misfire_grace_time=60,
+        )
+        logger.debug("TaskScheduler: pipeline_processing every %ds", interval_seconds)
+
+    def schedule_daily_brief(
+        self,
+        hour: int = 6,
+        minute: int = 30,
+        timezone: str = "UTC",
+    ) -> None:
+        """Schedule the daily brief cron job.
+
+        Args:
+            hour: UTC hour (0–23, default 6).
+            minute: UTC minute (0–59, default 30).
+            timezone: Timezone string (default ``"UTC"``).
+        """
+        from apscheduler.triggers.cron import CronTrigger
+
+        self._get_scheduler().add_job(
+            self._job_daily_brief,
+            CronTrigger(hour=hour, minute=minute, timezone=timezone),
+            id="daily_brief",
+            name="Daily institutional brief",
+            replace_existing=True,
+            max_instances=1,
+        )
+        logger.debug("TaskScheduler: daily_brief at %02d:%02d %s", hour, minute, timezone)
+
+    def schedule_alert_evaluation(self, interval_seconds: int = 300) -> None:
+        """Schedule the alert evaluation and delivery job.
+
+        Args:
+            interval_seconds: Seconds between runs (default 300 = 5 min).
+        """
+        from apscheduler.triggers.interval import IntervalTrigger
+
+        self._get_scheduler().add_job(
+            self._job_alert_check,
+            IntervalTrigger(seconds=interval_seconds),
+            id="alert_evaluation",
+            name="Alert evaluation + delivery",
+            replace_existing=True,
+            max_instances=1,
+            misfire_grace_time=60,
+        )
+        logger.debug("TaskScheduler: alert_evaluation every %ds", interval_seconds)
+
+    def schedule_health_check(self, interval_seconds: int = 1800) -> None:
+        """Schedule the system health check job.
+
+        Args:
+            interval_seconds: Seconds between runs (default 1800 = 30 min).
+        """
+        from apscheduler.triggers.interval import IntervalTrigger
+
+        self._get_scheduler().add_job(
+            self._job_health_check,
+            IntervalTrigger(seconds=interval_seconds),
+            id="health_check",
+            name="System health check",
+            replace_existing=True,
+            max_instances=1,
+            misfire_grace_time=120,
+        )
+        logger.debug("TaskScheduler: health_check every %ds", interval_seconds)
+
+    # ------------------------------------------------------------------
+    # Job wrappers
+    # ------------------------------------------------------------------
+
+    async def _job_market_ingestion(self) -> None:
+        from orchestration.tasks.ingestion_task import MarketIngestionTask
+
+        result = await MarketIngestionTask().run(self.symbols)
+        if not result.success:
+            logger.error("market_ingestion failed: %s", result.errors)
+
+    async def _job_onchain_ingestion(self) -> None:
+        from orchestration.tasks.ingestion_task import OnchainIngestionTask
+
+        result = await OnchainIngestionTask().run(self.symbols)
+        if not result.success:
+            logger.error("onchain_ingestion failed: %s", result.errors)
+
+    async def _job_sentiment_ingestion(self) -> None:
+        from orchestration.tasks.ingestion_task import SentimentIngestionTask
+
+        result = await SentimentIngestionTask().run(self.symbols)
+        if not result.success:
+            logger.error("sentiment_ingestion failed: %s", result.errors)
+
+    async def _job_pipeline_processing(self) -> None:
+        from orchestration.tasks.analysis_task import AnalysisTask
+
+        result = await AnalysisTask().run(self.symbols)
+        logger.info(
+            "pipeline_processing: %d analyses (%.2fs)",
+            result.items_processed,
+            result.duration_s,
+        )
+
+    async def _job_daily_brief(self) -> None:
+        from orchestration.tasks.reporting_task import DailyBriefTask
+
+        result = await DailyBriefTask().run(self.symbols)
+        if not result.success:
+            logger.error("daily_brief failed: %s", result.errors)
+
+    async def _job_alert_check(self) -> None:
+        from orchestration.tasks.alert_task import AlertCheckTask
+
+        result = await AlertCheckTask().run(self.symbols)
+        logger.info(
+            "alert_evaluation: %d delivered (%.2fs)",
+            result.items_processed,
+            result.duration_s,
+        )
+
+    async def _job_health_check(self) -> None:
+        from orchestration.health import HealthChecker
+
+        checker = HealthChecker()
+        status = await checker.check_all()
+        if not status["healthy"]:
+            degraded = [c["service"] for c in status["checks"] if not c["healthy"]]
+            logger.warning("health_check: degraded services — %s", degraded)
+        else:
+            logger.info("health_check: all services healthy")

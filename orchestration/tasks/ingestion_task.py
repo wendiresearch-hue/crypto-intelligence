@@ -1,12 +1,18 @@
-"""Market ingestion task — collect OHLCV data and persist to DuckDB.
+"""Ingestion tasks — collect market, on-chain, and sentiment data.
 
-Runs on a 60-second interval.  Fetches live data from Binance and
-CoinGecko via IngestionManager, normalises it, and writes to the
-TimeSeriesDB.  The global market snapshot (BTC dominance, total MCap)
-is also collected so the daily brief always has fresh macro context.
+Three task classes are provided:
+
+- :class:`MarketIngestionTask`    — OHLCV from Binance / CoinGecko (60s)
+- :class:`OnchainIngestionTask`   — TVL / DeFi metrics from DeFiLlama (5min)
+- :class:`SentimentIngestionTask` — social sentiment from News / Twitter (10min)
+
+All tasks extend :class:`~orchestration.tasks.base_task.BaseTask` so every
+execution is recorded in DocumentStore and the scheduler never crashes on failure.
 """
 
 from __future__ import annotations
+
+import asyncio
 
 from core.logger import get_logger
 from ingestion.manager import IngestionManager
@@ -80,3 +86,135 @@ class MarketIngestionTask(BaseTask):
             total_written,
         )
         return total_written
+
+
+class OnchainIngestionTask(BaseTask):
+    """Fetches on-chain / DeFi metrics from DeFiLlama (no API key required).
+
+    Runs every 5 minutes.  Collects global TVL and per-symbol protocol data
+    where a matching DeFiLlama slug exists.  Failures per symbol are logged
+    and skipped so one bad slug never aborts the whole batch.
+    """
+
+    async def run(self, symbols: list[str]) -> TaskResult:
+        """Execute one on-chain ingestion cycle.
+
+        Args:
+            symbols: Uppercase ticker list.
+
+        Returns:
+            :class:`~orchestration.tasks.base_task.TaskResult` with
+            ``items_processed`` = total TVL data points collected.
+        """
+        return await self._tracked_run(
+            "onchain_ingestion",
+            self._collect(symbols),
+        )
+
+    async def _collect(self, symbols: list[str]) -> int:
+        from ingestion.onchain.defillama import DefiLlamaCollector
+
+        collector = DefiLlamaCollector()
+        total = 0
+
+        # Global TVL snapshot (always attempt)
+        try:
+            result = await collector.fetch_global_tvl()
+            if not result.errors:
+                total += len(result.data)
+                logger.debug("OnchainIngestionTask: global TVL fetched")
+        except Exception as exc:
+            logger.warning("OnchainIngestionTask: global TVL failed: %s", exc)
+
+        # Per-symbol protocol data (best-effort slug mapping)
+        slug_map: dict[str, str] = {
+            "ETH": "ethereum",
+            "BNB": "binance",
+            "SOL": "solana",
+            "AVAX": "avalanche",
+            "MATIC": "polygon",
+        }
+        for sym in symbols:
+            slug = slug_map.get(sym.upper(), sym.lower())
+            try:
+                result = await collector.fetch_protocol(slug)
+                if not result.errors:
+                    total += len(result.data)
+                    logger.debug(
+                        "OnchainIngestionTask: %d items for %s (slug=%s)",
+                        len(result.data),
+                        sym,
+                        slug,
+                    )
+            except Exception as exc:
+                logger.debug("OnchainIngestionTask: %s skipped: %s", sym, exc)
+
+        logger.info(
+            "OnchainIngestionTask: %d on-chain data points collected for %d symbols",
+            total,
+            len(symbols),
+        )
+        return total
+
+
+class SentimentIngestionTask(BaseTask):
+    """Collects social sentiment from NewsAPI and Twitter/X.
+
+    Runs every 10 minutes.  Gracefully skips any source whose API key is not
+    configured — the task reports partial results rather than failing.
+    """
+
+    async def run(self, symbols: list[str]) -> TaskResult:
+        """Execute one sentiment ingestion cycle.
+
+        Args:
+            symbols: Uppercase ticker list to search for.
+
+        Returns:
+            :class:`~orchestration.tasks.base_task.TaskResult` with
+            ``items_processed`` = total sentiment items collected.
+        """
+        return await self._tracked_run(
+            "sentiment_ingestion",
+            self._collect(symbols),
+        )
+
+    async def _collect(self, symbols: list[str]) -> int:
+        from ingestion.sentiment.news import NewsCollector
+        from ingestion.sentiment.twitter import TwitterCollector
+
+        total = 0
+
+        for sym in symbols:
+            query = f"{sym} cryptocurrency"
+            tasks_coros = []
+
+            try:
+                news = NewsCollector()
+                tasks_coros.append(news.fetch(query=query))
+            except Exception as exc:
+                logger.debug("SentimentIngestionTask: news init failed: %s", exc)
+
+            try:
+                twitter = TwitterCollector()
+                tasks_coros.append(twitter.fetch(query=sym))
+            except Exception as exc:
+                logger.debug("SentimentIngestionTask: twitter init failed: %s", exc)
+
+            if not tasks_coros:
+                continue
+
+            results = await asyncio.gather(*tasks_coros, return_exceptions=True)
+            for r in results:
+                if isinstance(r, Exception):
+                    logger.debug("SentimentIngestionTask: source error for %s: %s", sym, r)
+                    continue
+                if hasattr(r, "data"):
+                    total += len(r.data)
+
+        logger.info(
+            "SentimentIngestionTask: %d sentiment items for %d symbols",
+            total,
+            len(symbols),
+        )
+        return total
