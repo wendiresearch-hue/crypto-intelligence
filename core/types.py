@@ -208,3 +208,39 @@ class RiskAssessment:
     stop_loss_pct: float = 10.0
     take_profit_pct: float = 20.0
     confidence: float = 0.0
+
+
+@dataclass
+class MacroAssessment:
+    """Result of assess_macro_context() — comprehensive macro market assessment.
+
+    All numeric scores are normalised to [0, 1] unless stated otherwise.
+
+    Attributes:
+        market_condition: Regime label — ``"bull"``, ``"bear"``, or
+            ``"transition"``.
+        conviction: Confidence in the market condition (0–1).
+        dxy_impact: DXY trend and crypto impact dict.
+        btc_dominance_trend: BTC dominance direction and altseason probability.
+        tradfi_correlation: Correlation of BTC with SPY, DXY, and Gold.
+        market_cycle: Wyckoff-phase assessment dict.
+        fed_policy_effect: Qualitative Fed-policy string.
+        risk_level: ``"low"``, ``"medium"``, or ``"high"``.
+        altseason_probability: Probability alts outperform BTC (0–1).
+        macro_score: Composite bullishness score (0 = bear, 1 = bull).
+        recommendations: Actionable macro portfolio recommendations.
+        timestamp: ISO-8601 UTC string for when the assessment was produced.
+    """
+
+    market_condition: str = "transition"
+    conviction: float = 0.0
+    dxy_impact: dict = field(default_factory=dict)
+    btc_dominance_trend: dict = field(default_factory=dict)
+    tradfi_correlation: dict = field(default_factory=dict)
+    market_cycle: dict = field(default_factory=dict)
+    fed_policy_effect: str = ""
+    risk_level: str = "medium"
+    altseason_probability: float = 0.5
+    macro_score: float = 0.5
+    recommendations: list[str] = field(default_factory=list)
+    timestamp: str = ""

@@ -279,6 +279,31 @@ class RiskResponse(BaseModel):
 
 
 # ---------------------------------------------------------------------------
+# Macro
+# ---------------------------------------------------------------------------
+
+
+class MacroResponse(BaseModel):
+    """Macro assessment returned by GET /api/v1/macro."""
+
+    model_config = ConfigDict(from_attributes=True)
+
+    market_condition: str = "transition"  # "bull" | "bear" | "transition"
+    conviction: float = 0.0
+    macro_score: float = 0.5
+    risk_level: str = "medium"  # "low" | "medium" | "high"
+    altseason_probability: float = 0.5
+    fed_policy_effect: str = ""
+    dxy_impact: dict = Field(default_factory=dict)
+    btc_dominance_trend: dict = Field(default_factory=dict)
+    tradfi_correlation: dict = Field(default_factory=dict)
+    market_cycle: dict = Field(default_factory=dict)
+    recommendations: list[str] = Field(default_factory=list)
+    data_available: bool = False
+    timestamp: str = ""
+
+
+# ---------------------------------------------------------------------------
 # Error
 # ---------------------------------------------------------------------------
 

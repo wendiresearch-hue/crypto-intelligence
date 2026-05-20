@@ -1,5 +1,13 @@
-"""Processing signals — technical analysis, on-chain, valuation, risk, and narrative metrics."""
+"""Processing signals — technical analysis, on-chain, valuation, risk, narrative, and macro metrics."""
 
+from processing.signals.macro_context import (
+    assess_macro_context,
+    calculate_btc_dominance_trend,
+    calculate_correlation_with_tradfi,
+    calculate_dxy_impact,
+    detect_market_cycle,
+    fetch_macro_data,
+)
 from processing.signals.narrative_scoring import (
     assess_narrative_durability,
     calculate_narrative_strength,
@@ -22,6 +30,13 @@ from processing.signals.valuation import (
 )
 
 __all__ = [
+    # macro
+    "assess_macro_context",
+    "calculate_btc_dominance_trend",
+    "calculate_correlation_with_tradfi",
+    "calculate_dxy_impact",
+    "detect_market_cycle",
+    "fetch_macro_data",
     # narrative
     "assess_narrative_durability",
     "calculate_narrative_strength",
