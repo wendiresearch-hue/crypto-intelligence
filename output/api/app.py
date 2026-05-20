@@ -16,7 +16,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
 from core.logger import get_logger
-from output.api.routes import alerts, analysis, coins, health, reports
+from output.api.routes import alerts, analysis, coins, health, reports, valuation
 from output.api.schemas import ErrorResponse, HealthResponse, HealthStorageDetail
 
 logger = get_logger(__name__)
@@ -77,6 +77,7 @@ def create_app() -> FastAPI:
     # Routers — new /api paths (Phase 5A spec)
     application.include_router(health.router, prefix="/api/health", tags=["health"])
     application.include_router(analysis.router, prefix="/api/v1", tags=["analysis"])
+    application.include_router(valuation.router, prefix="/api/v1", tags=["valuation"])
 
     # Error handlers
     @application.exception_handler(404)

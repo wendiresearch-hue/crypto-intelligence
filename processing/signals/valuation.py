@@ -531,3 +531,251 @@ def compute_ps_ratio(
         return 0.0
     period_volume = daily_tx_volume_usd * annualisation_factor
     return market_cap_usd / period_volume
+
+
+# ---------------------------------------------------------------------------
+# Simple functional API (Phase 6)
+#
+# These thin functions mirror the ValuationScorer internals but return plain
+# floats / dicts so callers can use them without constructing a scorer object.
+#
+# Thresholds use the Phase-6 spec's 3-tier system (simpler than ValuationScorer):
+#   NVT  < 50  → undervalued   |  50–100 → fair   |  > 100 → overvalued
+#   MVRV < 1.0 → undervalued   |  1.0–1.5 → fair  |  > 1.5 → overvalued
+#   P/S  < 5   → undervalued   |  5–20   → fair   |  > 20  → overvalued
+# ---------------------------------------------------------------------------
+
+# Simple 3-tier thresholds (different from ValuationScorer's 5-tier bands)
+_SIMPLE_NVT_UNDERVALUED: float = 50.0
+_SIMPLE_NVT_OVERVALUED: float = 100.0
+_SIMPLE_MVRV_UNDERVALUED: float = 1.0
+_SIMPLE_MVRV_OVERVALUED: float = 1.5
+_SIMPLE_PS_UNDERVALUED: float = 5.0
+_SIMPLE_PS_OVERVALUED: float = 20.0
+_SIMPLE_FAIR_BAND: float = 0.15  # ±15 % price band around fair value
+
+
+def calculate_nvt_ratio(market_cap: float, daily_transaction_volume: float) -> float:
+    """Compute the Network Value to Transactions (NVT) ratio.
+
+    NVT = Market Cap / Daily On-Chain Transaction Volume.
+
+    Interpretation (3-tier):
+        - NVT < 50   → undervalued
+        - NVT 50–100 → fair value
+        - NVT > 100  → overvalued
+
+    Args:
+        market_cap: Total market capitalisation in USD.
+        daily_transaction_volume: On-chain settled volume in USD over 24 h.
+
+    Returns:
+        NVT ratio as a positive float, or ``0.0`` when either input is
+        zero or negative (data not available).
+    """
+    if market_cap <= 0 or daily_transaction_volume <= 0:
+        return 0.0
+    return market_cap / daily_transaction_volume
+
+
+def calculate_mvrv_ratio(market_cap: float, realized_cap: float) -> float:
+    """Compute the Market Value to Realized Value (MVRV) ratio.
+
+    MVRV = Market Cap / Realized Cap.
+
+    Interpretation (3-tier):
+        - MVRV < 1.0     → undervalued
+        - MVRV 1.0–1.5   → fair value
+        - MVRV > 1.5     → overvalued
+
+    Args:
+        market_cap: Total market capitalisation in USD.
+        realized_cap: Realized capitalisation in USD.
+
+    Returns:
+        MVRV ratio as a positive float, or ``1.0`` (neutral default) when
+        either input is zero or negative.
+    """
+    if market_cap <= 0 or realized_cap <= 0:
+        return 1.0
+    return market_cap / realized_cap
+
+
+def calculate_ps_ratio(market_cap: float, volume_24h: float) -> float:
+    """Compute the Price-to-Sales proxy ratio.
+
+    P/S = Market Cap / 24-h Trading Volume.
+
+    Lower values indicate more trading activity relative to market cap.
+
+    Interpretation (3-tier):
+        - P/S < 5   → undervalued
+        - P/S 5–20  → fair value
+        - P/S > 20  → overvalued
+
+    Args:
+        market_cap: Total market capitalisation in USD.
+        volume_24h: 24-hour trading volume in USD.
+
+    Returns:
+        P/S ratio as a positive float, or ``0.0`` when inputs are invalid.
+    """
+    if market_cap <= 0 or volume_24h <= 0:
+        return 0.0
+    return market_cap / volume_24h
+
+
+def _simple_classify_nvt(nvt: float) -> str:
+    if nvt <= 0:
+        return "fair"
+    if nvt < _SIMPLE_NVT_UNDERVALUED:
+        return "undervalued"
+    if nvt > _SIMPLE_NVT_OVERVALUED:
+        return "overvalued"
+    return "fair"
+
+
+def _simple_classify_mvrv(mvrv: float) -> str:
+    if mvrv < _SIMPLE_MVRV_UNDERVALUED:
+        return "undervalued"
+    if mvrv > _SIMPLE_MVRV_OVERVALUED:
+        return "overvalued"
+    return "fair"
+
+
+def _simple_classify_ps(ps: float) -> str:
+    if ps <= 0:
+        return "fair"
+    if ps < _SIMPLE_PS_UNDERVALUED:
+        return "undervalued"
+    if ps > _SIMPLE_PS_OVERVALUED:
+        return "overvalued"
+    return "fair"
+
+
+def _simple_label_score(label: str) -> float:
+    return {"undervalued": -1.0, "fair": 0.0, "overvalued": 1.0}.get(label, 0.0)
+
+
+def _price_percentile(price: float, historical_range: tuple[float, float] | None) -> float:
+    if historical_range is None or price <= 0:
+        return 0.5
+    lo, hi = historical_range
+    if lo >= hi:
+        return 0.5
+    return float(min(max((price - lo) / (hi - lo), 0.0), 1.0))
+
+
+def assess_valuation(
+    market_cap: float,
+    price: float,
+    volume_24h: float,
+    transaction_volume: float = 0.0,
+    realized_cap: float = 0.0,
+    historical_price_range: tuple[float, float] | None = None,
+) -> dict:
+    """Comprehensive crypto valuation assessment combining NVT, MVRV, and P/S.
+
+    Missing inputs gracefully lower the ``confidence`` score but never raise
+    exceptions — the function always returns a complete result dict.
+
+    Args:
+        market_cap: Market capitalisation in USD.
+        price: Current price in USD.
+        volume_24h: 24-hour trading volume in USD (used for P/S and as NVT
+            fallback when ``transaction_volume`` is absent).
+        transaction_volume: On-chain settled volume in USD (24 h).  Falls back
+            to ``volume_24h`` when ``0``.
+        realized_cap: Realized market cap in USD.  When ``0``, MVRV defaults
+            to ``1.0`` (fair-value neutral).
+        historical_price_range: ``(min_price, max_price)`` for the look-back
+            window (e.g. 52-week range).  Used to compute ``price_percentile``.
+
+    Returns:
+        Dictionary with keys:
+
+        * ``nvt_ratio`` (float)
+        * ``nvt_assessment`` (str) — "undervalued" | "fair" | "overvalued"
+        * ``mvrv_ratio`` (float)
+        * ``mvrv_assessment`` (str)
+        * ``ps_ratio`` (float)
+        * ``ps_assessment`` (str)
+        * ``price_percentile`` (float, 0–1)
+        * ``overall_assessment`` (str)
+        * ``confidence`` (float, 0–1)
+        * ``fair_value_range`` (list[float]) — ``[low_usd, high_usd]``
+    """
+    tx_vol = transaction_volume if transaction_volume > 0.0 else volume_24h
+
+    nvt = calculate_nvt_ratio(market_cap, tx_vol)
+    mvrv = calculate_mvrv_ratio(market_cap, realized_cap)
+    ps = calculate_ps_ratio(market_cap, volume_24h)
+
+    nvt_label = _simple_classify_nvt(nvt)
+    mvrv_label = _simple_classify_mvrv(mvrv)
+    ps_label = _simple_classify_ps(ps)
+
+    percentile = _price_percentile(price, historical_price_range)
+
+    # Confidence: 0.4 base, +0.3 explicit tx_vol, +0.2 realized_cap, +0.1 range
+    confidence = 0.4
+    if transaction_volume > 0.0:
+        confidence += 0.3
+    if realized_cap > 0.0:
+        confidence += 0.2
+    if historical_price_range is not None:
+        confidence += 0.1
+    confidence = round(min(confidence, 1.0), 2)
+
+    # Weighted overall score — drop weights to 0 when data is absent
+    nvt_w = 0.4 if tx_vol > 0 else 0.0
+    mvrv_w = 0.4 if realized_cap > 0 else 0.0
+    ps_w = 0.2 if volume_24h > 0 else 0.0
+
+    total_w = nvt_w + mvrv_w + ps_w
+    if total_w == 0.0:
+        overall_score = 0.0
+    else:
+        overall_score = (
+            _simple_label_score(nvt_label) * nvt_w
+            + _simple_label_score(mvrv_label) * mvrv_w
+            + _simple_label_score(ps_label) * ps_w
+        ) / total_w
+
+    if overall_score < -0.2:
+        overall = "undervalued"
+    elif overall_score > 0.2:
+        overall = "overvalued"
+    else:
+        overall = "fair"
+
+    # Fair value range
+    safe_price = price if price > 0 else 0.0
+    if overall == "undervalued":
+        fair_value_range = [
+            round(safe_price, 2),
+            round(safe_price * (1.0 + _SIMPLE_FAIR_BAND * 2), 2),
+        ]
+    elif overall == "overvalued":
+        fair_value_range = [
+            round(safe_price * (1.0 - _SIMPLE_FAIR_BAND * 2), 2),
+            round(safe_price, 2),
+        ]
+    else:
+        fair_value_range = [
+            round(safe_price * (1.0 - _SIMPLE_FAIR_BAND), 2),
+            round(safe_price * (1.0 + _SIMPLE_FAIR_BAND), 2),
+        ]
+
+    return {
+        "nvt_ratio": nvt,
+        "nvt_assessment": nvt_label,
+        "mvrv_ratio": mvrv,
+        "mvrv_assessment": mvrv_label,
+        "ps_ratio": ps,
+        "ps_assessment": ps_label,
+        "price_percentile": percentile,
+        "overall_assessment": overall,
+        "confidence": confidence,
+        "fair_value_range": fair_value_range,
+    }

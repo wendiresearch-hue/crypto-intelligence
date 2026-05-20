@@ -90,3 +90,32 @@ class SignalResult:
     timeframe: str
     evidence: list[str] = field(default_factory=list)
     timestamp: Optional[datetime] = None
+
+
+@dataclass
+class ValuationAssessment:
+    """Result of assess_valuation() — comprehensive crypto asset valuation.
+
+    Attributes:
+        nvt_ratio: Network Value to Transactions ratio.
+        nvt_assessment: "undervalued" | "fair" | "overvalued"
+        mvrv_ratio: Market Value to Realized Value ratio.
+        mvrv_assessment: "undervalued" | "fair" | "overvalued"
+        ps_ratio: Price-to-Sales ratio (market cap / 24-h volume).
+        ps_assessment: "undervalued" | "fair" | "overvalued"
+        price_percentile: Position within historical high/low range (0–1).
+        overall_assessment: Weighted verdict across all metrics.
+        confidence: Data completeness score (0–1).
+        fair_value_range: Estimated fair-value price band [low_usd, high_usd].
+    """
+
+    nvt_ratio: float = 0.0
+    nvt_assessment: str = "fair"
+    mvrv_ratio: float = 1.0
+    mvrv_assessment: str = "fair"
+    ps_ratio: float = 0.0
+    ps_assessment: str = "fair"
+    price_percentile: float = 0.5
+    overall_assessment: str = "fair"
+    confidence: float = 0.0
+    fair_value_range: list[float] = field(default_factory=lambda: [0.0, 0.0])

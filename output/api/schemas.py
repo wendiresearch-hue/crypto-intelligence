@@ -187,6 +187,35 @@ class JobResponse(BaseModel):
 
 
 # ---------------------------------------------------------------------------
+# Valuation
+# ---------------------------------------------------------------------------
+
+
+class ValuationResponse(BaseModel):
+    """Valuation assessment returned by GET /api/v1/coin/{symbol}/valuation."""
+
+    model_config = ConfigDict(from_attributes=True)
+
+    symbol: str
+    price_usd: float
+    market_cap: float
+    # NVT
+    nvt_ratio: float = 0.0
+    nvt_assessment: str = "fair"
+    # MVRV
+    mvrv_ratio: float = 1.0
+    mvrv_assessment: str = "fair"
+    # P/S
+    ps_ratio: float = 0.0
+    ps_assessment: str = "fair"
+    # Composite
+    price_percentile: float = 0.5
+    overall_assessment: str = "fair"
+    confidence: float = 0.0
+    fair_value_range: list[float] = Field(default_factory=lambda: [0.0, 0.0])
+
+
+# ---------------------------------------------------------------------------
 # Error
 # ---------------------------------------------------------------------------
 

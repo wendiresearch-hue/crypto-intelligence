@@ -264,3 +264,293 @@ class TestComputePsRatio:
         # annual revenue = 10B, market cap = 100B → P/S = 10
         ratio = compute_ps_ratio(100e9, 10e9 / 365, annualisation_factor=365)
         assert ratio == pytest.approx(10.0, rel=1e-3)
+
+
+# ===========================================================================
+# Phase-6 functional API — calculate_* and assess_valuation
+# ===========================================================================
+
+from processing.signals.valuation import (  # noqa: E402
+    assess_valuation,
+    calculate_mvrv_ratio,
+    calculate_nvt_ratio,
+    calculate_ps_ratio,
+)
+
+# ---------------------------------------------------------------------------
+# calculate_nvt_ratio
+# ---------------------------------------------------------------------------
+
+
+class TestCalculateNvtRatio:
+    def test_basic_ratio(self):
+        # NVT = 800B / 8B = 100
+        assert calculate_nvt_ratio(800e9, 8e9) == pytest.approx(100.0)
+
+    def test_undervalued_range(self):
+        # NVT = 25 → well below 50 threshold
+        assert calculate_nvt_ratio(25e9, 1e9) == pytest.approx(25.0)
+
+    def test_overvalued_range(self):
+        # NVT = 200 → above 100 threshold
+        assert calculate_nvt_ratio(200e9, 1e9) == pytest.approx(200.0)
+
+    def test_zero_market_cap_returns_zero(self):
+        assert calculate_nvt_ratio(0.0, 1e9) == 0.0
+
+    def test_zero_transaction_volume_returns_zero(self):
+        assert calculate_nvt_ratio(1e9, 0.0) == 0.0
+
+    def test_negative_market_cap_returns_zero(self):
+        assert calculate_nvt_ratio(-1e9, 1e9) == 0.0
+
+    def test_negative_volume_returns_zero(self):
+        assert calculate_nvt_ratio(1e9, -500.0) == 0.0
+
+    def test_both_zero_returns_zero(self):
+        assert calculate_nvt_ratio(0.0, 0.0) == 0.0
+
+    def test_very_small_volume_gives_large_nvt(self):
+        nvt = calculate_nvt_ratio(1e9, 1.0)
+        assert nvt == pytest.approx(1e9)
+
+
+# ---------------------------------------------------------------------------
+# calculate_mvrv_ratio
+# ---------------------------------------------------------------------------
+
+
+class TestCalculateMvrvRatio:
+    def test_basic_ratio(self):
+        # MVRV = 1.5 (fair/overvalued boundary)
+        assert calculate_mvrv_ratio(150e9, 100e9) == pytest.approx(1.5)
+
+    def test_undervalued_mvrv(self):
+        # MVRV < 1.0 → holders at a loss
+        ratio = calculate_mvrv_ratio(80e9, 100e9)
+        assert ratio == pytest.approx(0.8)
+
+    def test_fair_value_mvrv(self):
+        # MVRV = 1.2 → fair value range
+        assert calculate_mvrv_ratio(120e9, 100e9) == pytest.approx(1.2)
+
+    def test_overvalued_mvrv(self):
+        # MVRV = 2.0 → overvalued
+        assert calculate_mvrv_ratio(200e9, 100e9) == pytest.approx(2.0)
+
+    def test_zero_market_cap_returns_one(self):
+        assert calculate_mvrv_ratio(0.0, 100e9) == pytest.approx(1.0)
+
+    def test_zero_realized_cap_returns_one(self):
+        assert calculate_mvrv_ratio(100e9, 0.0) == pytest.approx(1.0)
+
+    def test_negative_inputs_return_one(self):
+        assert calculate_mvrv_ratio(-1e9, 1e9) == pytest.approx(1.0)
+        assert calculate_mvrv_ratio(1e9, -1e9) == pytest.approx(1.0)
+
+    def test_equal_caps_returns_one(self):
+        assert calculate_mvrv_ratio(100e9, 100e9) == pytest.approx(1.0)
+
+
+# ---------------------------------------------------------------------------
+# calculate_ps_ratio
+# ---------------------------------------------------------------------------
+
+
+class TestCalculatePsRatio:
+    def test_basic_ratio(self):
+        # P/S = 800B / 40B = 20
+        assert calculate_ps_ratio(800e9, 40e9) == pytest.approx(20.0)
+
+    def test_undervalued_ps(self):
+        # P/S = 2 → undervalued (high trading activity)
+        assert calculate_ps_ratio(20e9, 10e9) == pytest.approx(2.0)
+
+    def test_overvalued_ps(self):
+        # P/S = 25 → overvalued
+        assert calculate_ps_ratio(25e9, 1e9) == pytest.approx(25.0)
+
+    def test_zero_market_cap_returns_zero(self):
+        assert calculate_ps_ratio(0.0, 1e9) == 0.0
+
+    def test_zero_volume_returns_zero(self):
+        assert calculate_ps_ratio(1e9, 0.0) == 0.0
+
+    def test_negative_market_cap_returns_zero(self):
+        assert calculate_ps_ratio(-1e9, 1e9) == 0.0
+
+    def test_negative_volume_returns_zero(self):
+        assert calculate_ps_ratio(1e9, -1e9) == 0.0
+
+
+# ---------------------------------------------------------------------------
+# assess_valuation — comprehensive
+# ---------------------------------------------------------------------------
+
+
+class TestAssessValuation:
+    _FULL = dict(
+        market_cap=800e9,
+        price=40_000.0,
+        volume_24h=20e9,
+        transaction_volume=8e9,
+        realized_cap=600e9,
+        historical_price_range=(20_000.0, 70_000.0),
+    )
+
+    def test_returns_dict(self):
+        result = assess_valuation(**self._FULL)
+        assert isinstance(result, dict)
+
+    def test_all_keys_present(self):
+        result = assess_valuation(**self._FULL)
+        expected_keys = {
+            "nvt_ratio", "nvt_assessment",
+            "mvrv_ratio", "mvrv_assessment",
+            "ps_ratio", "ps_assessment",
+            "price_percentile", "overall_assessment",
+            "confidence", "fair_value_range",
+        }
+        assert set(result.keys()) == expected_keys
+
+    def test_assessments_are_valid_labels(self):
+        result = assess_valuation(**self._FULL)
+        valid = {"undervalued", "fair", "overvalued"}
+        assert result["nvt_assessment"] in valid
+        assert result["mvrv_assessment"] in valid
+        assert result["ps_assessment"] in valid
+        assert result["overall_assessment"] in valid
+
+    def test_confidence_between_0_and_1(self):
+        result = assess_valuation(**self._FULL)
+        assert 0.0 <= result["confidence"] <= 1.0
+
+    def test_full_data_gives_high_confidence(self):
+        result = assess_valuation(**self._FULL)
+        assert result["confidence"] == pytest.approx(1.0)
+
+    def test_no_optional_data_gives_low_confidence(self):
+        result = assess_valuation(market_cap=800e9, price=40_000.0, volume_24h=0.0)
+        assert result["confidence"] == pytest.approx(0.4)
+
+    def test_with_transaction_volume_adds_confidence(self):
+        result = assess_valuation(
+            market_cap=800e9, price=40_000.0, volume_24h=0.0,
+            transaction_volume=5e9,
+        )
+        assert result["confidence"] == pytest.approx(0.7)
+
+    def test_price_percentile_in_range(self):
+        result = assess_valuation(**self._FULL)
+        assert 0.0 <= result["price_percentile"] <= 1.0
+
+    def test_price_at_historical_low_gives_zero_percentile(self):
+        result = assess_valuation(
+            market_cap=800e9, price=20_000.0, volume_24h=20e9,
+            historical_price_range=(20_000.0, 70_000.0),
+        )
+        assert result["price_percentile"] == pytest.approx(0.0)
+
+    def test_price_at_historical_high_gives_one_percentile(self):
+        result = assess_valuation(
+            market_cap=800e9, price=70_000.0, volume_24h=20e9,
+            historical_price_range=(20_000.0, 70_000.0),
+        )
+        assert result["price_percentile"] == pytest.approx(1.0)
+
+    def test_no_historical_range_gives_half_percentile(self):
+        result = assess_valuation(market_cap=800e9, price=40_000.0, volume_24h=20e9)
+        assert result["price_percentile"] == pytest.approx(0.5)
+
+    def test_fair_value_range_is_list_of_two(self):
+        result = assess_valuation(**self._FULL)
+        fvr = result["fair_value_range"]
+        assert isinstance(fvr, list)
+        assert len(fvr) == 2
+
+    def test_fair_value_range_ordered(self):
+        result = assess_valuation(**self._FULL)
+        lo, hi = result["fair_value_range"]
+        assert lo <= hi
+
+    def test_nvt_undervalued_when_low(self):
+        # NVT = 25 → below 50 threshold
+        result = assess_valuation(
+            market_cap=25e9, price=1000.0, volume_24h=0.0,
+            transaction_volume=1e9,
+        )
+        assert result["nvt_assessment"] == "undervalued"
+
+    def test_nvt_overvalued_when_high(self):
+        # NVT = 200 → above 100 threshold
+        result = assess_valuation(
+            market_cap=200e9, price=1000.0, volume_24h=0.0,
+            transaction_volume=1e9,
+        )
+        assert result["nvt_assessment"] == "overvalued"
+
+    def test_mvrv_undervalued_below_threshold(self):
+        result = assess_valuation(
+            market_cap=80e9, price=1000.0, volume_24h=5e9,
+            realized_cap=100e9,
+        )
+        assert result["mvrv_assessment"] == "undervalued"
+
+    def test_mvrv_overvalued_above_threshold(self):
+        result = assess_valuation(
+            market_cap=200e9, price=1000.0, volume_24h=5e9,
+            realized_cap=100e9,
+        )
+        assert result["mvrv_assessment"] == "overvalued"
+
+    def test_ps_undervalued_when_low(self):
+        # P/S = 2 → below 5 threshold
+        result = assess_valuation(market_cap=20e9, price=1000.0, volume_24h=10e9)
+        assert result["ps_assessment"] == "undervalued"
+
+    def test_ps_overvalued_when_high(self):
+        # P/S = 25 → above 20 threshold
+        result = assess_valuation(market_cap=25e9, price=1000.0, volume_24h=1e9)
+        assert result["ps_assessment"] == "overvalued"
+
+    def test_all_undervalued_gives_undervalued_overall(self):
+        # NVT=25, MVRV=0.8, P/S=2 → all undervalued
+        result = assess_valuation(
+            market_cap=25e9,
+            price=1000.0,
+            volume_24h=12.5e9,        # P/S = 2
+            transaction_volume=1e9,   # NVT = 25
+            realized_cap=31.25e9,     # MVRV = 0.8
+        )
+        assert result["overall_assessment"] == "undervalued"
+
+    def test_all_overvalued_gives_overvalued_overall(self):
+        # NVT=200, MVRV=2.0, P/S=25
+        result = assess_valuation(
+            market_cap=200e9,
+            price=1000.0,
+            volume_24h=8e9,           # P/S = 25
+            transaction_volume=1e9,   # NVT = 200
+            realized_cap=100e9,       # MVRV = 2.0
+        )
+        assert result["overall_assessment"] == "overvalued"
+
+    def test_zero_price_fair_value_range_is_zeros(self):
+        result = assess_valuation(market_cap=0.0, price=0.0, volume_24h=0.0)
+        assert result["fair_value_range"] == [0.0, 0.0]
+
+    def test_graceful_all_zeros(self):
+        result = assess_valuation(market_cap=0.0, price=0.0, volume_24h=0.0)
+        assert isinstance(result, dict)
+        assert result["overall_assessment"] == "fair"  # no data → neutral
+
+    def test_nvt_fallback_uses_volume_24h(self):
+        # When transaction_volume=0, volume_24h is used as proxy
+        r_explicit = assess_valuation(
+            market_cap=800e9, price=40_000.0, volume_24h=8e9,
+            transaction_volume=8e9,
+        )
+        r_fallback = assess_valuation(
+            market_cap=800e9, price=40_000.0, volume_24h=8e9,
+        )
+        assert r_explicit["nvt_ratio"] == pytest.approx(r_fallback["nvt_ratio"])
