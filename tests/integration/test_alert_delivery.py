@@ -338,7 +338,6 @@ class TestEmailSender:
 
     @pytest.mark.asyncio
     async def test_send_message_smtp_error_raises_delivery_error(self):
-        import smtplib
 
         from output.alerts.email_sender import EmailSender
 

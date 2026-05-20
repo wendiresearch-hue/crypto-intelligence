@@ -18,7 +18,6 @@ import pytest
 from core.types import Alert, CoinAnalysis
 from orchestration.tasks.base_task import TaskResult
 
-
 # ---------------------------------------------------------------------------
 # Shared fixtures
 # ---------------------------------------------------------------------------
@@ -172,6 +171,7 @@ class TestAlertDeliveryCycle:
         from orchestration.tasks.alert_task import AlertCheckTask
 
         store = _store()
+        store.close = MagicMock()  # prevent in-memory SQLite from being destroyed
         alert = _alert("BTC")
 
         with (
@@ -276,7 +276,7 @@ class TestOnchainIngestionTask:
         )
 
         with patch(
-            "orchestration.tasks.ingestion_task.DefiLlamaCollector",
+            "ingestion.onchain.defillama.DefiLlamaCollector",
             return_value=mock_collector,
         ):
             result = await task.run(["ETH"])
@@ -300,7 +300,7 @@ class TestOnchainIngestionTask:
         )
 
         with patch(
-            "orchestration.tasks.ingestion_task.DefiLlamaCollector",
+            "ingestion.onchain.defillama.DefiLlamaCollector",
             return_value=mock_collector,
         ):
             result = await task.run(["BTC"])
@@ -328,11 +328,11 @@ class TestSentimentIngestionTask:
 
         with (
             patch(
-                "orchestration.tasks.ingestion_task.NewsCollector",
+                "ingestion.sentiment.news.NewsCollector",
                 return_value=mock_news,
             ),
             patch(
-                "orchestration.tasks.ingestion_task.TwitterCollector",
+                "ingestion.sentiment.twitter.TwitterCollector",
                 return_value=mock_twitter,
             ),
         ):
@@ -355,11 +355,11 @@ class TestSentimentIngestionTask:
 
         with (
             patch(
-                "orchestration.tasks.ingestion_task.NewsCollector",
+                "ingestion.sentiment.news.NewsCollector",
                 return_value=mock_news,
             ),
             patch(
-                "orchestration.tasks.ingestion_task.TwitterCollector",
+                "ingestion.sentiment.twitter.TwitterCollector",
                 return_value=mock_twitter,
             ),
         ):

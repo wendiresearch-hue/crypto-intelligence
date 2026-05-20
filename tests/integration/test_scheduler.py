@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import pytest
 
-from orchestration.scheduler import TaskScheduler, WATCHED_SYMBOLS
+from orchestration.scheduler import WATCHED_SYMBOLS, TaskScheduler
 
 
 class TestTaskSchedulerInit:

@@ -19,9 +19,7 @@ import smtplib
 import ssl
 from email.mime.multipart import MIMEMultipart
 from email.mime.text import MIMEText
-from typing import Any
 
-from core.config import get_config
 from core.exceptions import DeliveryError
 from core.logger import get_logger
 from core.types import Alert
@@ -52,13 +50,13 @@ class EmailSender:
     ) -> None:
         import os
 
-        self.smtp_host = smtp_host or os.getenv("EMAIL_SMTP_HOST", "")
-        self.smtp_port = smtp_port or int(os.getenv("EMAIL_SMTP_PORT", "587"))
-        self.username = username or os.getenv("EMAIL_USERNAME", "")
-        self.password = password or os.getenv("EMAIL_PASSWORD", "")
-        self.from_addr = from_addr or os.getenv("EMAIL_FROM", "")
+        self.smtp_host: str = smtp_host or os.getenv("EMAIL_SMTP_HOST") or ""
+        self.smtp_port: int = smtp_port or int(os.getenv("EMAIL_SMTP_PORT") or "587")
+        self.username: str = username or os.getenv("EMAIL_USERNAME") or ""
+        self.password: str = password or os.getenv("EMAIL_PASSWORD") or ""
+        self.from_addr: str = from_addr or os.getenv("EMAIL_FROM") or ""
 
-        raw_to = to_addrs or os.getenv("EMAIL_TO", "")
+        raw_to: str | list[str] = to_addrs if to_addrs is not None else (os.getenv("EMAIL_TO") or "")
         if isinstance(raw_to, list):
             self.to_addrs = raw_to
         else:

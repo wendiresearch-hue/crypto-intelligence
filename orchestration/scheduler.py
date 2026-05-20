@@ -309,6 +309,19 @@ class TaskScheduler:
 
         return self._scheduler
 
+    def _add_job(self, job_id: str, fn: Any, trigger: Any, **kwargs: Any) -> None:
+        """Add a job, explicitly removing any existing job with the same ID first.
+
+        APScheduler 3.x ``replace_existing`` is unreliable with the default
+        MemoryJobStore before the scheduler is started.  Explicit remove+add
+        is the safe alternative.
+        """
+        aps = self._get_scheduler()
+        existing = aps.get_job(job_id)
+        if existing:
+            aps.remove_job(job_id)
+        aps.add_job(fn, trigger, id=job_id, **kwargs)
+
     async def start(self) -> None:
         """Start the scheduler (non-blocking).
 
@@ -356,12 +369,11 @@ class TaskScheduler:
         """
         from apscheduler.triggers.interval import IntervalTrigger
 
-        self._get_scheduler().add_job(
+        self._add_job(
+            "market_ingestion",
             self._job_market_ingestion,
             IntervalTrigger(seconds=interval_seconds),
-            id="market_ingestion",
             name="Market OHLCV ingestion",
-            replace_existing=True,
             max_instances=1,
             misfire_grace_time=30,
         )
@@ -375,12 +387,11 @@ class TaskScheduler:
         """
         from apscheduler.triggers.interval import IntervalTrigger
 
-        self._get_scheduler().add_job(
+        self._add_job(
+            "onchain_ingestion",
             self._job_onchain_ingestion,
             IntervalTrigger(seconds=interval_seconds),
-            id="onchain_ingestion",
             name="On-chain DeFi metrics ingestion",
-            replace_existing=True,
             max_instances=1,
             misfire_grace_time=60,
         )
@@ -394,12 +405,11 @@ class TaskScheduler:
         """
         from apscheduler.triggers.interval import IntervalTrigger
 
-        self._get_scheduler().add_job(
+        self._add_job(
+            "sentiment_ingestion",
             self._job_sentiment_ingestion,
             IntervalTrigger(seconds=interval_seconds),
-            id="sentiment_ingestion",
             name="Social sentiment ingestion",
-            replace_existing=True,
             max_instances=1,
             misfire_grace_time=60,
         )
@@ -413,12 +423,11 @@ class TaskScheduler:
         """
         from apscheduler.triggers.interval import IntervalTrigger
 
-        self._get_scheduler().add_job(
+        self._add_job(
+            "pipeline_processing",
             self._job_pipeline_processing,
             IntervalTrigger(seconds=interval_seconds),
-            id="pipeline_processing",
             name="Pipeline signal processing",
-            replace_existing=True,
             max_instances=1,
             misfire_grace_time=60,
         )
@@ -439,12 +448,11 @@ class TaskScheduler:
         """
         from apscheduler.triggers.cron import CronTrigger
 
-        self._get_scheduler().add_job(
+        self._add_job(
+            "daily_brief",
             self._job_daily_brief,
             CronTrigger(hour=hour, minute=minute, timezone=timezone),
-            id="daily_brief",
             name="Daily institutional brief",
-            replace_existing=True,
             max_instances=1,
         )
         logger.debug("TaskScheduler: daily_brief at %02d:%02d %s", hour, minute, timezone)
@@ -457,12 +465,11 @@ class TaskScheduler:
         """
         from apscheduler.triggers.interval import IntervalTrigger
 
-        self._get_scheduler().add_job(
+        self._add_job(
+            "alert_evaluation",
             self._job_alert_check,
             IntervalTrigger(seconds=interval_seconds),
-            id="alert_evaluation",
             name="Alert evaluation + delivery",
-            replace_existing=True,
             max_instances=1,
             misfire_grace_time=60,
         )
@@ -476,12 +483,11 @@ class TaskScheduler:
         """
         from apscheduler.triggers.interval import IntervalTrigger
 
-        self._get_scheduler().add_job(
+        self._add_job(
+            "health_check",
             self._job_health_check,
             IntervalTrigger(seconds=interval_seconds),
-            id="health_check",
             name="System health check",
-            replace_existing=True,
             max_instances=1,
             misfire_grace_time=120,
         )

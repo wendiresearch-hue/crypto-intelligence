@@ -185,10 +185,11 @@ class HealthChecker:
 
             client = anthropic.Anthropic(api_key=key)
             resp = await asyncio.to_thread(
-                client.messages.create,
-                model="claude-haiku-4-5-20251001",
-                max_tokens=5,
-                messages=[{"role": "user", "content": "ping"}],
+                lambda: client.messages.create(
+                    model="claude-haiku-4-5-20251001",
+                    max_tokens=5,
+                    messages=[{"role": "user", "content": "ping"}],
+                )
             )
             ok = bool(resp.content)
             return {"status": "ok" if ok else "degraded", "issues": []}
@@ -205,12 +206,13 @@ class HealthChecker:
         """
         from datetime import datetime, timezone
 
-        api_check, db_check, llm_check = await asyncio.gather(
+        _gathered = await asyncio.gather(
             self.check_api_connectivity(),
             self.check_database_health(),
             self.check_llm_availability(),
             return_exceptions=True,
         )
+        api_check, db_check, llm_check = _gathered[0], _gathered[1], _gathered[2]
 
         all_checks: dict[str, Any] = {}
 

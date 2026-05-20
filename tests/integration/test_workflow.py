@@ -10,7 +10,6 @@ import pytest
 from core.types import Alert, CoinAnalysis
 from orchestration.workflow import AnalysisWorkflow, Workflow
 
-
 # ---------------------------------------------------------------------------
 # Helpers
 # ---------------------------------------------------------------------------
@@ -120,11 +119,11 @@ class TestWorkflow:
 
     @pytest.mark.asyncio
     async def test_step_with_kwargs(self):
-        async def greet(name: str) -> str:
-            return f"hello {name}"
+        async def greet(greeting: str) -> str:
+            return f"hello {greeting}"
 
         wf = Workflow("test")
-        wf.add_step("greet", greet, name="world")
+        wf.add_step("greet", greet, greeting="world")
         out = await wf.run()
         assert out["greet"] == "hello world"
 
@@ -146,10 +145,10 @@ class TestAnalysisWorkflow:
     async def test_run_full_daily_analysis_returns_string(self):
         wf = AnalysisWorkflow()
         with (
-            patch("orchestration.workflow.Pipeline") as MockPipeline,
-            patch("orchestration.workflow.DailyBriefReporter") as MockReporter,
-            patch("orchestration.workflow.AlertEngine") as MockEngine,
-            patch("orchestration.workflow.TelegramBot") as MockBot,
+            patch("processing.pipeline.Pipeline") as MockPipeline,
+            patch("output.reporters.daily_brief.DailyBriefReporter") as MockReporter,
+            patch("output.alerts.alert_engine.AlertEngine") as MockEngine,
+            patch("output.alerts.telegram_bot.TelegramBot") as MockBot,
         ):
             MockPipeline.return_value.run = AsyncMock(return_value=[_analysis()])
             MockReporter.return_value.generate = AsyncMock(return_value="## Daily Brief\nMarket neutral.")
@@ -165,10 +164,10 @@ class TestAnalysisWorkflow:
     async def test_run_full_daily_analysis_contains_brief_text(self):
         wf = AnalysisWorkflow()
         with (
-            patch("orchestration.workflow.Pipeline") as MockPipeline,
-            patch("orchestration.workflow.DailyBriefReporter") as MockReporter,
-            patch("orchestration.workflow.AlertEngine") as MockEngine,
-            patch("orchestration.workflow.TelegramBot") as MockBot,
+            patch("processing.pipeline.Pipeline") as MockPipeline,
+            patch("output.reporters.daily_brief.DailyBriefReporter") as MockReporter,
+            patch("output.alerts.alert_engine.AlertEngine") as MockEngine,
+            patch("output.alerts.telegram_bot.TelegramBot") as MockBot,
         ):
             MockPipeline.return_value.run = AsyncMock(return_value=[_analysis()])
             MockReporter.return_value.generate = AsyncMock(return_value="DAILY BRIEF TEXT")
@@ -182,7 +181,7 @@ class TestAnalysisWorkflow:
     @pytest.mark.asyncio
     async def test_run_full_daily_analysis_pipeline_failure_returns_error_string(self):
         wf = AnalysisWorkflow()
-        with patch("orchestration.workflow.Pipeline") as MockPipeline:
+        with patch("processing.pipeline.Pipeline") as MockPipeline:
             MockPipeline.return_value.run = AsyncMock(side_effect=RuntimeError("pipeline down"))
             result = await wf.run_full_daily_analysis(["BTC"])
 
@@ -192,7 +191,7 @@ class TestAnalysisWorkflow:
     @pytest.mark.asyncio
     async def test_run_full_daily_analysis_empty_pipeline_returns_message(self):
         wf = AnalysisWorkflow()
-        with patch("orchestration.workflow.Pipeline") as MockPipeline:
+        with patch("processing.pipeline.Pipeline") as MockPipeline:
             MockPipeline.return_value.run = AsyncMock(return_value=[])
             result = await wf.run_full_daily_analysis(["BTC"])
 
@@ -204,10 +203,10 @@ class TestAnalysisWorkflow:
 
         wf = AnalysisWorkflow()
         with (
-            patch("orchestration.workflow.Pipeline") as MockPipeline,
-            patch("orchestration.workflow.DailyBriefReporter") as MockReporter,
-            patch("orchestration.workflow.AlertEngine") as MockEngine,
-            patch("orchestration.workflow.TelegramBot") as MockBot,
+            patch("processing.pipeline.Pipeline") as MockPipeline,
+            patch("output.reporters.daily_brief.DailyBriefReporter") as MockReporter,
+            patch("output.alerts.alert_engine.AlertEngine") as MockEngine,
+            patch("output.alerts.telegram_bot.TelegramBot") as MockBot,
         ):
             MockPipeline.return_value.run = AsyncMock(return_value=[_analysis()])
             MockReporter.return_value.generate = AsyncMock(return_value="Brief")
@@ -222,7 +221,7 @@ class TestAnalysisWorkflow:
     @pytest.mark.asyncio
     async def test_run_on_demand_analysis_returns_dict(self):
         wf = AnalysisWorkflow()
-        with patch("orchestration.workflow.Pipeline") as MockPipeline:
+        with patch("processing.pipeline.Pipeline") as MockPipeline:
             MockPipeline.return_value.run = AsyncMock(return_value=[_analysis("ETH", 3000.0)])
             result = await wf.run_on_demand_analysis("ETH")
 
@@ -232,7 +231,7 @@ class TestAnalysisWorkflow:
     @pytest.mark.asyncio
     async def test_run_on_demand_analysis_has_price(self):
         wf = AnalysisWorkflow()
-        with patch("orchestration.workflow.Pipeline") as MockPipeline:
+        with patch("processing.pipeline.Pipeline") as MockPipeline:
             MockPipeline.return_value.run = AsyncMock(return_value=[_analysis("BTC", 70_000.0)])
             result = await wf.run_on_demand_analysis("BTC")
 
@@ -241,7 +240,7 @@ class TestAnalysisWorkflow:
     @pytest.mark.asyncio
     async def test_run_on_demand_analysis_empty_returns_error_dict(self):
         wf = AnalysisWorkflow()
-        with patch("orchestration.workflow.Pipeline") as MockPipeline:
+        with patch("processing.pipeline.Pipeline") as MockPipeline:
             MockPipeline.return_value.run = AsyncMock(return_value=[])
             result = await wf.run_on_demand_analysis("UNKNOWN")
 
@@ -250,7 +249,7 @@ class TestAnalysisWorkflow:
     @pytest.mark.asyncio
     async def test_run_on_demand_analysis_pipeline_exception_returns_error_dict(self):
         wf = AnalysisWorkflow()
-        with patch("orchestration.workflow.Pipeline") as MockPipeline:
+        with patch("processing.pipeline.Pipeline") as MockPipeline:
             MockPipeline.return_value.run = AsyncMock(side_effect=ConnectionError("down"))
             result = await wf.run_on_demand_analysis("BTC")
 
@@ -259,7 +258,7 @@ class TestAnalysisWorkflow:
     @pytest.mark.asyncio
     async def test_run_on_demand_symbol_uppercased(self):
         wf = AnalysisWorkflow()
-        with patch("orchestration.workflow.Pipeline") as MockPipeline:
+        with patch("processing.pipeline.Pipeline") as MockPipeline:
             MockPipeline.return_value.run = AsyncMock(return_value=[_analysis("SOL")])
             result = await wf.run_on_demand_analysis("sol")
 
@@ -283,10 +282,10 @@ class TestAnalysisWorkflow:
         )
 
         with (
-            patch("orchestration.workflow.Pipeline") as MockPipeline,
-            patch("orchestration.workflow.DailyBriefReporter") as MockReporter,
-            patch("orchestration.workflow.AlertEngine") as MockEngine,
-            patch("orchestration.workflow.TelegramBot") as MockBot,
+            patch("processing.pipeline.Pipeline") as MockPipeline,
+            patch("output.reporters.daily_brief.DailyBriefReporter") as MockReporter,
+            patch("output.alerts.alert_engine.AlertEngine") as MockEngine,
+            patch("output.alerts.telegram_bot.TelegramBot") as MockBot,
         ):
             MockPipeline.return_value.run = AsyncMock(return_value=[_analysis()])
             MockReporter.return_value.generate = AsyncMock(return_value="Brief")
