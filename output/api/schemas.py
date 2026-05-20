@@ -216,6 +216,41 @@ class ValuationResponse(BaseModel):
 
 
 # ---------------------------------------------------------------------------
+# Narratives
+# ---------------------------------------------------------------------------
+
+
+class NarrativeItem(BaseModel):
+    """A single detected market narrative."""
+
+    model_config = ConfigDict(from_attributes=True)
+
+    title: str
+    description: str
+    trend: str = "neutral"  # "bullish" | "bearish" | "neutral"
+    velocity: float = 0.0
+    confidence: float = 0.0
+    strength: float = 0.0
+    related_coins: list[str] = Field(default_factory=list)
+    sources: list[str] = Field(default_factory=list)
+    timeline: str = ""
+    investment_implication: str = ""
+    sentiment_score: float = 0.0
+
+
+class NarrativesResponse(BaseModel):
+    """Response returned by GET /api/v1/narratives."""
+
+    model_config = ConfigDict(from_attributes=True)
+
+    narratives: list[NarrativeItem] = Field(default_factory=list)
+    market_sentiment: str = "neutral"  # "bullish" | "bearish" | "neutral"
+    dominant_narrative: str = ""
+    altseason_probability: float = 0.3
+    timestamp: str = ""
+
+
+# ---------------------------------------------------------------------------
 # Risk
 # ---------------------------------------------------------------------------
 

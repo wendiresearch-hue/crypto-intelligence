@@ -49,7 +49,8 @@ class DailyBriefReporter(BaseAgent):
         """
         analyses: list[CoinAnalysis] = kwargs.get("analyses", [])
         key_events: list[str] | None = kwargs.get("key_events")
-        brief_text = await self.generate(analyses, key_events)
+        narratives: list[dict] | None = kwargs.get("narratives")
+        brief_text = await self.generate(analyses, key_events, narratives)
         return self._build_output(
             content={"brief": brief_text},
             confidence=0.8,
@@ -60,6 +61,7 @@ class DailyBriefReporter(BaseAgent):
         self,
         analyses: list[CoinAnalysis],
         key_events: list[str] | None = None,
+        narratives: list[dict] | None = None,
     ) -> str:
         """Generate and persist the morning market brief.
 
@@ -75,8 +77,11 @@ class DailyBriefReporter(BaseAgent):
         events_text = "\n".join(
             f"- {e}" for e in (key_events or ["No major events recorded"])
         )
+        narratives_text = self._format_narratives(narratives)
 
         prompt = daily_brief_prompt(market_snapshot, top_movers, events_text)
+        if narratives_text:
+            prompt = f"{prompt}\n\nTRENDING NARRATIVES:\n{narratives_text}"
         messages = [{"role": "user", "content": prompt}]
 
         try:
@@ -111,6 +116,19 @@ class DailyBriefReporter(BaseAgent):
             f"RSI {a.rsi_14:.0f} | Sentiment {a.sentiment_composite:+.2f}"
             for a in analyses
         ]
+        return "\n".join(lines)
+
+    @staticmethod
+    def _format_narratives(narratives: list[dict] | None) -> str:
+        """Format top 3 narratives for inclusion in the brief prompt."""
+        if not narratives:
+            return ""
+        lines: list[str] = []
+        for n in narratives[:3]:
+            title = n.get("title", "Unknown")
+            trend = n.get("trend", "neutral")
+            coins = ", ".join(n.get("related_coins", [])[:3])
+            lines.append(f"- {title} ({trend}){f' → {coins}' if coins else ''}")
         return "\n".join(lines)
 
     @staticmethod

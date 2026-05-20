@@ -106,6 +106,29 @@ class Coordinator:
             "synthesis": synthesis_out,
         }
 
+    async def get_narratives(
+        self,
+        timeframe: str = "24h",
+        limit: int = 10,
+    ) -> AgentOutput:
+        """Run narrative detection and return an AgentOutput.
+
+        Delegates to :class:`~intelligence.agents.narrative_agent.NarrativeAgent`.
+        This method is a convenience wrapper so callers don't need to import
+        the agent directly.
+
+        Args:
+            timeframe: Lookback window — ``"1h"``, ``"24h"``, ``"7d"``, ``"30d"``.
+            limit: Maximum narratives to return (1–20).
+
+        Returns:
+            AgentOutput whose ``content`` contains the narrative analysis dict.
+        """
+        from intelligence.agents.narrative_agent import NarrativeAgent
+
+        agent = NarrativeAgent()
+        return await agent.run(timeframe=timeframe, limit=limit)
+
     # ------------------------------------------------------------------
     # Internal helpers
     # ------------------------------------------------------------------

@@ -122,6 +122,58 @@ class ValuationAssessment:
 
 
 @dataclass
+class Narrative:
+    """A single trending market narrative with scoring metrics.
+
+    Attributes:
+        title: Short narrative name (≤ 8 words).
+        description: What this narrative is and why it matters.
+        trend: Overall directional bias — ``"bullish"``, ``"bearish"``, or ``"neutral"``.
+        velocity: How fast the narrative is spreading (0–1).
+        confidence: Data-completeness and signal quality score (0–1).
+        strength: Overall market impact score (0–1).
+        related_coins: Ticker symbols likely to benefit from this narrative.
+        sources: Source identifiers used to detect the narrative.
+        timeline: Human-readable age string (e.g. ``"3 days"``).
+        investment_implication: Practical portfolio implication (1 sentence).
+        sentiment_score: Composite sentiment of all sources (−1 to +1).
+    """
+
+    title: str
+    description: str
+    trend: str = "neutral"  # "bullish" | "bearish" | "neutral"
+    velocity: float = 0.0
+    confidence: float = 0.0
+    strength: float = 0.0
+    related_coins: list[str] = field(default_factory=list)
+    sources: list[str] = field(default_factory=list)
+    timeline: str = ""
+    investment_implication: str = ""
+    sentiment_score: float = 0.0
+
+
+@dataclass
+class NarrativeAnalysis:
+    """Aggregated narrative analysis result.
+
+    Attributes:
+        narratives: Ordered list of detected narratives (strongest first).
+        market_sentiment: Dominant market tone — ``"bullish"``, ``"bearish"``,
+            or ``"neutral"``.
+        dominant_narrative: Title of the highest-strength narrative.
+        altseason_probability: Estimated probability that alt-coins will
+            outperform BTC in the near term (0–1).
+        timestamp: ISO-8601 UTC string for when the analysis was produced.
+    """
+
+    narratives: list[Narrative] = field(default_factory=list)
+    market_sentiment: str = "neutral"  # "bullish" | "bearish" | "neutral"
+    dominant_narrative: str = ""
+    altseason_probability: float = 0.3
+    timestamp: str = ""
+
+
+@dataclass
 class RiskAssessment:
     """Result of assess_overall_risk() — five-dimension coin risk evaluation.
 

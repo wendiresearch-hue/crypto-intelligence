@@ -1,5 +1,11 @@
-"""Processing signals — technical analysis, on-chain, valuation, and risk metrics."""
+"""Processing signals — technical analysis, on-chain, valuation, risk, and narrative metrics."""
 
+from processing.signals.narrative_scoring import (
+    assess_narrative_durability,
+    calculate_narrative_strength,
+    calculate_narrative_velocity,
+    map_narrative_to_coins,
+)
 from processing.signals.risk_scorer import (
     assess_overall_risk,
     calculate_fundamental_risk,
@@ -16,6 +22,11 @@ from processing.signals.valuation import (
 )
 
 __all__ = [
+    # narrative
+    "assess_narrative_durability",
+    "calculate_narrative_strength",
+    "calculate_narrative_velocity",
+    "map_narrative_to_coins",
     # valuation
     "assess_valuation",
     "calculate_mvrv_ratio",
